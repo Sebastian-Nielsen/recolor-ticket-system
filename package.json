@@ -1,0 +1,28 @@
+{
+  "name": "recolour-ticket-system",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev:server": "tsx --env-file=.env server/index.ts",
+    "dev:client": "cd client && npx vite --host 0.0.0.0",
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
+    "build": "cd client && npx vite build"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.95.3",
+    "concurrently": "^8.2.0",
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "multer": "^1.4.5-lts.1",
+    "uuid": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.0.0",
+    "@types/node": "^25.2.3",
+    "@types/uuid": "^10.0.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}
