@@ -1,24 +1,49 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useTicketsQuery } from '../composables/useTicketsQuery';
 import { usePartnersQuery } from '../composables/usePartnersQuery';
 import StatusBadge from '../components/StatusBadge.vue';
 import PriorityBadge from '../components/PriorityBadge.vue';
-import type { TicketStatus } from '../../../shared/types';
+import {
+  useVueTable,
+  getCoreRowModel,
+  createColumnHelper,
+  FlexRender,
+} from '@tanstack/vue-table';
+import type { SortingState } from '@tanstack/vue-table';
+import type { Ticket, TicketStatus, TicketSortField, SortDirection } from '../../../shared/types';
 
-const emptyFilters = ref({});
-const { data: tickets, isLoading } = useTicketsQuery(emptyFilters);
 const { data: partners } = usePartnersQuery();
 
+// ─── Filters ─────────────────────────────────────────────────────────────────
 const statusFilter = ref<TicketStatus | ''>('');
 const allStatuses: TicketStatus[] = ['Pending', 'Sent', 'In Progress', 'Completed', 'Rejected', 'Approved'];
 
-const filteredTickets = computed(() => {
-  const list = tickets.value || [];
-  if (!statusFilter.value) return list;
-  return list.filter((t) => t.status === statusFilter.value);
+// ─── Sorting ─────────────────────────────────────────────────────────────────
+const sorting = ref<SortingState>([{ id: 'createdAt', desc: true }]);
+
+const queryParams = computed(() => {
+  const sort = sorting.value[0];
+  return {
+    status: statusFilter.value || undefined,
+    sortBy: (sort?.id as TicketSortField) || 'createdAt',
+    sortDirection: (sort?.desc ? 'desc' : 'asc') as SortDirection,
+  };
 });
 
+const {
+  data: pages,
+  isLoading,
+  isFetchingNextPage,
+  hasNextPage,
+  fetchNextPage,
+} = useTicketsQuery(queryParams);
+
+const allTickets = computed<Ticket[]>(() =>
+  pages.value?.pages.flatMap((p) => p.data) ?? [],
+);
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
 function partnerName(partnerId: string) {
   const p = partners.value?.find((p) => p.id === partnerId);
   return p ? p.name : partnerId;
@@ -27,6 +52,71 @@ function partnerName(partnerId: string) {
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
+
+// ─── TanStack Table ──────────────────────────────────────────────────────────
+const columnHelper = createColumnHelper<Ticket>();
+
+const columns = [
+  columnHelper.accessor('id', {
+    header: 'ID',
+    enableSorting: false,
+  }),
+  columnHelper.accessor('title', {
+    header: 'Title',
+    enableSorting: true,
+  }),
+  columnHelper.accessor('style', {
+    header: 'Style',
+    enableSorting: false,
+  }),
+  columnHelper.accessor('priority', {
+    header: 'Priority',
+    enableSorting: true,
+  }),
+  columnHelper.accessor('partnerId', {
+    header: 'Partner',
+    enableSorting: false,
+  }),
+  columnHelper.accessor('status', {
+    header: 'Status',
+    enableSorting: true,
+  }),
+  columnHelper.accessor('createdAt', {
+    header: 'Created',
+    enableSorting: true,
+  }),
+  columnHelper.display({
+    id: 'actions',
+    header: '',
+  }),
+];
+
+const table = useVueTable({
+  data: allTickets,
+  columns,
+  state: {
+    get sorting() {
+      return sorting.value;
+    },
+  },
+  onSortingChange: (updaterOrValue) => {
+    sorting.value =
+      typeof updaterOrValue === 'function'
+        ? updaterOrValue(sorting.value)
+        : updaterOrValue;
+  },
+  getCoreRowModel: getCoreRowModel(),
+  manualSorting: true,
+  manualPagination: true,
+  enableMultiSort: false,
+});
+watch(
+    () => table.getRowModel().rows,
+    (newRows) => {
+      console.log('Rows updated:', newRows)
+    },
+    { deep: true }
+)
 </script>
 
 <template>
@@ -65,39 +155,64 @@ function formatDate(d: string) {
           <h3>Loading tickets...</h3>
         </div>
 
-        <table v-else-if="filteredTickets.length" class="data-table">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Title</th>
-              <th>Style</th>
-              <th>Priority</th>
-              <th>Partner</th>
-              <th>Status</th>
-              <th>Created</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="t in filteredTickets" :key="t.id">
-              <td class="ticket-id">{{ t.id }}</td>
-              <td>
-                <div style="font-weight: 500">{{ t.title }}</div>
-                <div class="sub-text">{{ t.photoId }}</div>
-              </td>
-              <td>{{ t.style }}</td>
-              <td><PriorityBadge :priority="t.priority" /></td>
-              <td>{{ partnerName(t.partnerId) }}</td>
-              <td><StatusBadge :status="t.status" /></td>
-              <td class="date-cell">{{ formatDate(t.createdAt) }}</td>
-              <td>
-                <router-link :to="`/tickets/${t.id}`" class="btn btn-sm btn-ghost">
-                  View
-                </router-link>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <template v-else-if="allTickets.length">
+          <table class="data-table">
+            <thead>
+              <tr v-for="headerGroup in table.getHeaderGroups()" :key="headerGroup.id">
+                <th
+                  v-for="header in headerGroup.headers"
+                  :key="header.id"
+                  :colSpan="header.colSpan"
+                  :class="{ 'sortable-header': header.column.getCanSort() }"
+                  @click="header.column.getToggleSortingHandler()?.($event)"
+                >
+                  <div class="th-content">
+                    <FlexRender
+                      v-if="!header.isPlaceholder"
+                      :render="header.column.columnDef.header"
+                      :props="header.getContext()"
+                    />
+                    <span v-if="header.column.getIsSorted()" class="sort-indicator">
+                      {{ header.column.getIsSorted() === 'asc' ? '\u25B2' : '\u25BC' }}
+                    </span>
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in table.getRowModel().rows" :key="row.id">
+                <td class="ticket-id">{{ row.original.id }}</td>
+                <td>
+                  <div style="font-weight: 500">{{ row.original.title }}</div>
+                  <div class="sub-text">{{ row.original.photoId }}</div>
+                </td>
+                <td>{{ row.original.style }}</td>
+                <td><PriorityBadge :priority="row.original.priority" /></td>
+                <td>{{ partnerName(row.original.partnerId) }}</td>
+                <td><StatusBadge :status="row.original.status" /></td>
+                <td class="date-cell">{{ formatDate(row.original.createdAt) }}</td>
+                <td>
+                  <router-link :to="`/tickets/${row.original.id}`" class="btn btn-sm btn-ghost">
+                    View
+                  </router-link>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <!-- Load More -->
+          <div class="load-more-container">
+            <button
+              v-if="hasNextPage"
+              class="btn btn-primary"
+              :disabled="isFetchingNextPage"
+              @click="fetchNextPage()"
+            >
+              {{ isFetchingNextPage ? 'Loading...' : 'Load More' }}
+            </button>
+            <span v-else class="load-more-done">All tickets loaded</span>
+          </div>
+        </template>
 
         <div v-else class="empty-state">
           <div class="icon">&#128196;</div>

@@ -25,7 +25,11 @@ const stats = computed(() => dashboard.value || {
   partnerBreakdown: [],
 });
 
-const recentTickets = computed(() => (tickets.value || []).slice(0, 5));
+const recentTickets = computed(() => {
+  const pages = tickets.value?.pages;
+  if (!pages) return [];
+  return pages.flatMap((p) => p.data).slice(0, 5);
+});
 
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString('en-GB', {

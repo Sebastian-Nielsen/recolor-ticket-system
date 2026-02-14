@@ -1,12 +1,18 @@
 import { computed, type Ref } from 'vue';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { useMutation, useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/vue-query';
 import { ticketKeys, dashboardKeys, approvedKeys } from '../api/queryKeys';
 import * as api from '../api/fetchers';
+import type { TicketListParams, PaginatedResponse, Ticket } from '../../../shared/types';
 
-export function useTicketsQuery(filters: Ref<{ status?: string; priority?: string; partnerId?: string }>) {
-  return useQuery({
-    queryKey: computed(() => ticketKeys.list(filters.value as Record<string, string>)),
-    queryFn: () => api.fetchTickets(filters.value),
+export function useTicketsQuery(
+  params: Ref<Omit<TicketListParams, 'cursor' | 'limit'>>,
+) {
+  return useInfiniteQuery<PaginatedResponse<Ticket>, Error, { pages: PaginatedResponse<Ticket>[]; pageParams: (string | null)[] }, readonly unknown[], string | null>({
+    queryKey: computed(() => ticketKeys.list(params.value)),
+    queryFn: ({ pageParam }) =>
+      api.fetchTickets({ ...params.value, cursor: pageParam ?? undefined }),
+    initialPageParam: null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
 }
 

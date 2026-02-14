@@ -40,6 +40,29 @@ export interface Ticket {
   creator?: User;   // Often populated by the API
 }
 
+// ─── Pagination & Sorting ────────────────────────────────────────────────────
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export type TicketSortField = 'createdAt' | 'updatedAt' | 'priority' | 'status' | 'title';
+export type SortDirection = 'asc' | 'desc';
+
+export interface TicketListParams {
+  status?: string;
+  priority?: string;
+  partnerId?: string;
+  sortBy?: TicketSortField;
+  sortDirection?: SortDirection;
+  cursor?: string;
+  limit?: number;
+}
+
+// ─── Dashboard ───────────────────────────────────────────────────────────────
+
 export interface DashboardStats {
   totalTickets: number;
   pending: number;

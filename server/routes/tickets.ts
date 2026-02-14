@@ -4,22 +4,79 @@ import { toTicket, toPartner, toUser } from '../lib/mappers';
 
 const router: Router = express.Router();
 
-// ─── GET /api/tickets — list with optional filters ───────────────────────────
+// ─── GET /api/tickets — list with keyset pagination, filters & sorting ───────
 router.get('/', async (req: Request, res: Response) => {
   try {
+    const { status, priority, partnerId, sortBy, sortDirection, cursor } = req.query;
+    const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+
+    // Map camelCase sort fields to snake_case DB columns
+    const sortFieldMap: Record<string, string> = {
+      createdAt: 'created_at',
+      updatedAt: 'updated_at',
+      priority: 'priority',
+      status: 'status',
+      title: 'title',
+    };
+
+    const sortField = sortFieldMap[(sortBy as string) || 'createdAt'] || 'created_at';
+    const ascending = (sortDirection as string) === 'asc';
+
     let query = supabase.from('tickets').select('*');
 
-    const { status, priority, partnerId } = req.query;
+    // Apply filters
     if (status) query = query.eq('status', status as string);
     if (priority) query = query.eq('priority', priority as string);
     if (partnerId) query = query.eq('partner_id', partnerId as string);
 
-    query = query.order('created_at', { ascending: false });
+    // Decode cursor and apply keyset filter
+    if (cursor) {
+      try {
+        const decoded = JSON.parse(Buffer.from(cursor as string, 'base64url').toString());
+        const { value, id } = decoded;
+
+        if (ascending) {
+          query = query.or(
+            `${sortField}.gt.${value},and(${sortField}.eq.${value},id.gt.${id})`,
+          );
+        } else {
+          query = query.or(
+            `${sortField}.lt.${value},and(${sortField}.eq.${value},id.lt.${id})`,
+          );
+        }
+      } catch {
+        return res.status(400).json({ error: 'Invalid cursor' });
+      }
+    }
+
+    // Order by sort column + id as tiebreaker (both same direction)
+    query = query
+      .order(sortField, { ascending })
+      .order('id', { ascending });
+
+    // Fetch limit + 1 to detect hasMore
+    query = query.limit(limit + 1);
 
     const { data, error } = await query;
     if (error) return res.status(500).json({ error: error.message });
 
-    res.json(data!.map(toTicket));
+    const rows = data!;
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+
+    let nextCursor: string | null = null;
+    if (hasMore && page.length > 0) {
+      const last = page[page.length - 1];
+      nextCursor = Buffer.from(
+        JSON.stringify({ value: last[sortField], id: last.id }),
+      ).toString('base64url');
+    }
+
+    res.json({
+      data: page.map(toTicket),
+      nextCursor,
+      hasMore,
+    });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

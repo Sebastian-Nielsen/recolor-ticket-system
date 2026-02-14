@@ -1,5 +1,5 @@
 import { useAuthStore } from '../stores/auth';
-import type { DashboardStats, Partner, Ticket, User } from '../../../shared/types';
+import type { DashboardStats, Partner, Ticket, User, TicketListParams, PaginatedResponse } from '../../../shared/types';
 
 function headers() {
   return useAuthStore().authHeaders();
@@ -15,13 +15,17 @@ function uploadHeaders() {
 
 // ─── Tickets ──────────────────────────────────────────────────────────────────
 
-export async function fetchTickets(filters: { status?: string; priority?: string; partnerId?: string } = {}): Promise<Ticket[]> {
-  const params = new URLSearchParams();
-  if (filters.status) params.set('status', filters.status);
-  if (filters.priority) params.set('priority', filters.priority);
-  if (filters.partnerId) params.set('partnerId', filters.partnerId);
-  const qs = params.toString() ? `?${params}` : '';
-  const res = await fetch(`/api/tickets${qs}`, { headers: headers() });
+export async function fetchTickets(params: TicketListParams = {}): Promise<PaginatedResponse<Ticket>> {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set('status', params.status);
+  if (params.priority) qs.set('priority', params.priority);
+  if (params.partnerId) qs.set('partnerId', params.partnerId);
+  if (params.sortBy) qs.set('sortBy', params.sortBy);
+  if (params.sortDirection) qs.set('sortDirection', params.sortDirection);
+  if (params.cursor) qs.set('cursor', params.cursor);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString() ? `?${qs}` : '';
+  const res = await fetch(`/api/tickets${query}`, { headers: headers() });
   return res.json();
 }
 

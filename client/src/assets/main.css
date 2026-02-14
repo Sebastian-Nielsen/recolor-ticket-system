@@ -1103,6 +1103,39 @@ select.form-control {
   color: var(--primary);
 }
 
+/* ─── Sortable Headers & Load More ─────────────────────────────────────────── */
+.sortable-header {
+  cursor: pointer;
+  user-select: none;
+}
+
+.sortable-header:hover {
+  color: var(--primary);
+}
+
+.th-content {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sort-indicator {
+  font-size: 10px;
+  color: var(--primary);
+}
+
+.load-more-container {
+  display: flex;
+  justify-content: center;
+  padding: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.load-more-done {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
 /* ─── Responsive ───────────────────────────────────────────────────────────── */
 @media (max-width: 900px) {
   .sidebar {
