@@ -16,6 +16,18 @@ export function useTicketsQuery(
   });
 }
 
+export function useAllTicketsQuery(
+  params: Ref<Omit<TicketListParams, 'cursor' | 'limit'>>,
+) {
+  return useQuery<Ticket[]>({
+    queryKey: computed(() => ticketKeys.list(params.value)),
+    queryFn: async () => {
+      const res = await api.fetchTickets({ ...params.value, limit: 1000 });
+      return res.data;
+    },
+  });
+}
+
 export function useTicketQuery(id: Ref<string>) {
   return useQuery({
     queryKey: computed(() => ticketKeys.detail(id.value)),

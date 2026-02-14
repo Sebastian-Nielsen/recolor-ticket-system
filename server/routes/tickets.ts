@@ -8,7 +8,7 @@ const router: Router = express.Router();
 router.get('/', async (req: Request, res: Response) => {
   try {
     const { status, priority, partnerId, sortBy, sortDirection, cursor } = req.query;
-    const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 1000);
 
     // Map camelCase sort fields to snake_case DB columns
     const sortFieldMap: Record<string, string> = {

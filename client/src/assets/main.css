@@ -373,7 +373,9 @@ body {
 }
 
 .btn-success:hover {
-  opacity: 0.9;
+  background: #0da271;
+  color: white;
+  border-color: #0da271;
 }
 
 .btn-danger {
@@ -383,7 +385,9 @@ body {
 }
 
 .btn-danger:hover {
-  opacity: 0.9;
+  background: #dc2626;
+  color: white;
+  border-color: #dc2626;
 }
 
 .btn-warning {
@@ -392,10 +396,22 @@ body {
   border-color: var(--warning);
 }
 
+.btn-warning:hover {
+  background: #d97706;
+  color: white;
+  border-color: #d97706;
+}
+
 .btn-info {
   background: var(--info);
   color: white;
   border-color: var(--info);
+}
+
+.btn-info:hover {
+  background: #2563eb;
+  color: white;
+  border-color: #2563eb;
 }
 
 .btn-sm {
@@ -1134,6 +1150,24 @@ select.form-control {
 .load-more-done {
   font-size: 13px;
   color: var(--text-secondary);
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+
+.pagination-info {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.pagination-buttons {
+  display: flex;
+  gap: 8px;
 }
 
 /* ─── Responsive ───────────────────────────────────────────────────────────── */

@@ -1,26 +1,40 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
-import { useTicketsQuery } from '../composables/useTicketsQuery';
+import { useRoute, useRouter } from 'vue-router';
+import { useAllTicketsQuery } from '../composables/useTicketsQuery';
 import { usePartnersQuery } from '../composables/usePartnersQuery';
 import StatusBadge from '../components/StatusBadge.vue';
 import PriorityBadge from '../components/PriorityBadge.vue';
 import {
   useVueTable,
   getCoreRowModel,
+  getPaginationRowModel,
   createColumnHelper,
   FlexRender,
 } from '@tanstack/vue-table';
-import type { SortingState } from '@tanstack/vue-table';
+import type { SortingState, PaginationState } from '@tanstack/vue-table';
 import type { Ticket, TicketStatus, TicketSortField, SortDirection } from '../../../shared/types';
 
+const route = useRoute();
+const router = useRouter();
 const { data: partners } = usePartnersQuery();
 
-// ─── Filters ─────────────────────────────────────────────────────────────────
-const statusFilter = ref<TicketStatus | ''>('');
-const allStatuses: TicketStatus[] = ['Pending', 'Sent', 'In Progress', 'Completed', 'Rejected', 'Approved'];
+// ─── Filters (initialized from URL) ─────────────────────────────────────────
+const validStatuses: TicketStatus[] = ['Pending', 'Sent', 'In Progress', 'Completed', 'Rejected', 'Approved'];
+const initStatus = validStatuses.includes(route.query.status as TicketStatus)
+  ? (route.query.status as TicketStatus)
+  : '';
+const statusFilter = ref<TicketStatus | ''>(initStatus);
+const allStatuses = validStatuses;
 
-// ─── Sorting ─────────────────────────────────────────────────────────────────
-const sorting = ref<SortingState>([{ id: 'createdAt', desc: true }]);
+// ─── Sorting (initialized from URL) ─────────────────────────────────────────
+const initSortId = typeof route.query.sort === 'string' ? route.query.sort : 'createdAt';
+const initSortDesc = route.query.order === 'asc' ? false : true;
+const sorting = ref<SortingState>([{ id: initSortId, desc: initSortDesc }]);
+
+// ─── Pagination (initialized from URL) ──────────────────────────────────────
+const initPage = Number(route.query.page) || 0;
+const pagination = ref<PaginationState>({ pageIndex: initPage, pageSize: 20 });
 
 const queryParams = computed(() => {
   const sort = sorting.value[0];
@@ -32,16 +46,35 @@ const queryParams = computed(() => {
 });
 
 const {
-  data: pages,
+  data: ticketsData,
   isLoading,
-  isFetchingNextPage,
-  hasNextPage,
-  fetchNextPage,
-} = useTicketsQuery(queryParams);
+} = useAllTicketsQuery(queryParams);
 
-const allTickets = computed<Ticket[]>(() =>
-  pages.value?.pages.flatMap((p) => p.data) ?? [],
-);
+const allTickets = computed<Ticket[]>(() => ticketsData.value ?? []);
+
+// Reset to first page when filters or sorting change
+let suppressUrlSync = false;
+watch([statusFilter, sorting], () => {
+  suppressUrlSync = true;
+  pagination.value = { ...pagination.value, pageIndex: 0 };
+  suppressUrlSync = false;
+  syncQueryParams();
+}, { deep: true });
+
+// Sync pagination changes to URL
+watch(pagination, () => {
+  if (!suppressUrlSync) syncQueryParams();
+}, { deep: true });
+
+function syncQueryParams() {
+  const query: Record<string, string> = {};
+  if (pagination.value.pageIndex > 0) query.page = String(pagination.value.pageIndex);
+  if (statusFilter.value) query.status = statusFilter.value;
+  const sort = sorting.value[0];
+  if (sort && sort.id !== 'createdAt') query.sort = sort.id;
+  if (sort && !sort.desc) query.order = 'asc';
+  router.replace({ query });
+}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 function partnerName(partnerId: string) {
@@ -98,6 +131,9 @@ const table = useVueTable({
     get sorting() {
       return sorting.value;
     },
+    get pagination() {
+      return pagination.value;
+    },
   },
   onSortingChange: (updaterOrValue) => {
     sorting.value =
@@ -105,18 +141,17 @@ const table = useVueTable({
         ? updaterOrValue(sorting.value)
         : updaterOrValue;
   },
+  onPaginationChange: (updaterOrValue) => {
+    pagination.value =
+      typeof updaterOrValue === 'function'
+        ? updaterOrValue(pagination.value)
+        : updaterOrValue;
+  },
   getCoreRowModel: getCoreRowModel(),
+  getPaginationRowModel: getPaginationRowModel(),
   manualSorting: true,
-  manualPagination: true,
   enableMultiSort: false,
 });
-watch(
-    () => table.getRowModel().rows,
-    (newRows) => {
-      console.log('Rows updated:', newRows)
-    },
-    { deep: true }
-)
 </script>
 
 <template>
@@ -156,61 +191,74 @@ watch(
         </div>
 
         <template v-else-if="allTickets.length">
-          <table class="data-table">
-            <thead>
-              <tr v-for="headerGroup in table.getHeaderGroups()" :key="headerGroup.id">
-                <th
-                  v-for="header in headerGroup.headers"
-                  :key="header.id"
-                  :colSpan="header.colSpan"
-                  :class="{ 'sortable-header': header.column.getCanSort() }"
-                  @click="header.column.getToggleSortingHandler()?.($event)"
-                >
-                  <div class="th-content">
-                    <FlexRender
-                      v-if="!header.isPlaceholder"
-                      :render="header.column.columnDef.header"
-                      :props="header.getContext()"
-                    />
-                    <span v-if="header.column.getIsSorted()" class="sort-indicator">
-                      {{ header.column.getIsSorted() === 'asc' ? '\u25B2' : '\u25BC' }}
-                    </span>
-                  </div>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in table.getRowModel().rows" :key="row.id">
-                <td class="ticket-id">{{ row.original.id }}</td>
-                <td>
-                  <div style="font-weight: 500">{{ row.original.title }}</div>
-                  <div class="sub-text">{{ row.original.photoId }}</div>
-                </td>
-                <td>{{ row.original.style }}</td>
-                <td><PriorityBadge :priority="row.original.priority" /></td>
-                <td>{{ partnerName(row.original.partnerId) }}</td>
-                <td><StatusBadge :status="row.original.status" /></td>
-                <td class="date-cell">{{ formatDate(row.original.createdAt) }}</td>
-                <td>
-                  <router-link :to="`/tickets/${row.original.id}`" class="btn btn-sm btn-ghost">
-                    View
-                  </router-link>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div style="max-height: 70vh; overflow-y: auto">
+            <table class="data-table">
+              <thead>
+                <tr v-for="headerGroup in table.getHeaderGroups()" :key="headerGroup.id">
+                  <th
+                    v-for="header in headerGroup.headers"
+                    :key="header.id"
+                    :colSpan="header.colSpan"
+                    :class="{ 'sortable-header': header.column.getCanSort() }"
+                    @click="header.column.getToggleSortingHandler()?.($event)"
+                  >
+                    <div class="th-content">
+                      <FlexRender
+                        v-if="!header.isPlaceholder"
+                        :render="header.column.columnDef.header"
+                        :props="header.getContext()"
+                      />
+                      <span v-if="header.column.getIsSorted()" class="sort-indicator">
+                        {{ header.column.getIsSorted() === 'asc' ? '\u25B2' : '\u25BC' }}
+                      </span>
+                    </div>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in table.getRowModel().rows" :key="row.id">
+                  <td class="ticket-id">{{ row.original.id }}</td>
+                  <td>
+                    <div style="font-weight: 500">{{ row.original.title }}</div>
+                    <div class="sub-text">{{ row.original.photoId }}</div>
+                  </td>
+                  <td>{{ row.original.style }}</td>
+                  <td><PriorityBadge :priority="row.original.priority" /></td>
+                  <td>{{ partnerName(row.original.partnerId) }}</td>
+                  <td><StatusBadge :status="row.original.status" /></td>
+                  <td class="date-cell">{{ formatDate(row.original.createdAt) }}</td>
+                  <td>
+                    <router-link :to="`/tickets/${row.original.id}`" class="btn btn-sm btn-ghost">
+                      View
+                    </router-link>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
-          <!-- Load More -->
-          <div class="load-more-container">
-            <button
-              v-if="hasNextPage"
-              class="btn btn-primary"
-              :disabled="isFetchingNextPage"
-              @click="fetchNextPage()"
-            >
-              {{ isFetchingNextPage ? 'Loading...' : 'Load More' }}
-            </button>
-            <span v-else class="load-more-done">All tickets loaded</span>
+          <!-- Pagination -->
+          <div class="pagination-bar">
+            <span class="pagination-info">
+              {{ allTickets.length }} tickets &mdash;
+              Page {{ table.getState().pagination.pageIndex + 1 }} of {{ table.getPageCount() }}
+            </span>
+            <div class="pagination-buttons">
+              <button
+                class="btn btn-sm btn-ghost"
+                :disabled="!table.getCanPreviousPage()"
+                @click="table.previousPage()"
+              >
+                Previous
+              </button>
+              <button
+                class="btn btn-sm btn-ghost"
+                :disabled="!table.getCanNextPage()"
+                @click="table.nextPage()"
+              >
+                Next
+              </button>
+            </div>
           </div>
         </template>
 

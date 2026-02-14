@@ -1,4 +1,4 @@
-import express, { Request, Response, Router } from 'express';
+  import express, { Request, Response, Router } from 'express';
 import { supabase } from '../lib/supabase';
 import { toPartner } from '../lib/mappers';
 
@@ -18,7 +18,7 @@ router.get('/', async (req: Request, res: Response) => {
       highPriorityRes,
       partnersRes,
       ticketsRes,
-    ] = await Promise.all([
+    ] = await Promise.all([ // Todo: Optimize these queries
       supabase.from('tickets').select('*', { count: 'exact', head: true }),
       supabase.from('tickets').select('*', { count: 'exact', head: true }).eq('status', 'Pending'),
       supabase.from('tickets').select('*', { count: 'exact', head: true }).eq('status', 'Sent'),
