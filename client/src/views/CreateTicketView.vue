@@ -1,16 +1,29 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
-import { useTicketStore } from '../stores/tickets';
+import { usePartnersQuery } from '../composables/usePartnersQuery';
+import { useCreateTicketMutation, useUploadImagesMutation } from '../composables/useTicketsQuery';
 import { useToastStore } from '../stores/toast';
 import type { Priority } from '../../../shared/types';
 
 const router = useRouter();
-const store = useTicketStore();
 const toast = useToastStore();
 
-const submitting = ref(false);
+const { data: partners } = usePartnersQuery();
+const createMutation = useCreateTicketMutation();
+const uploadMutation = useUploadImagesMutation();
+
 const pantoneInput = ref('');
+
+// Image upload state
+const selectedFiles = ref<File[]>([]);
+const previewUrls = ref<string[]>([]);
+const fileInput = ref<HTMLInputElement | null>(null);
+const descriptionRef = ref<HTMLTextAreaElement | null>(null);
+
+// Stable image IDs (never recycle when images are removed)
+const imageIds = ref<number[]>([]);
+let nextImageId = 1;
 
 interface TicketForm {
   photoId: string;
@@ -36,24 +49,103 @@ const form = reactive<TicketForm>({
 
 const styles = ['Casual Wear', 'Streetwear', 'Formal', 'Activewear', 'Outerwear'];
 
-onMounted(async () => {
-  await store.fetchPartners();
-});
+function triggerFileInput() {
+  fileInput.value?.click();
+}
+
+function handleFileSelect(event: Event) {
+  const input = event.target as HTMLInputElement;
+  if (!input.files) return;
+
+  const newFiles = Array.from(input.files);
+  const remaining = 4 - selectedFiles.value.length;
+  const filesToAdd = newFiles.slice(0, remaining);
+
+  for (const file of filesToAdd) {
+    selectedFiles.value.push(file);
+    previewUrls.value.push(URL.createObjectURL(file));
+    imageIds.value.push(nextImageId++);
+  }
+
+  // Reset input so re-selecting the same file works
+  input.value = '';
+}
+
+function removeImage(index: number) {
+  const url = previewUrls.value[index];
+  if (url) URL.revokeObjectURL(url);
+  selectedFiles.value.splice(index, 1);
+  previewUrls.value.splice(index, 1);
+  imageIds.value.splice(index, 1);
+}
+
+function insertImageRef(index: number) {
+  const textarea = descriptionRef.value;
+  if (!textarea) return;
+
+  const tag = `[IMG-${imageIds.value[index]}]`;
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+
+  form.description =
+    form.description.substring(0, start) +
+    tag +
+    form.description.substring(end);
+
+  nextTick(() => {
+    const newPos = start + tag.length;
+    textarea.focus();
+    textarea.setSelectionRange(newPos, newPos);
+  });
+}
+
+function remapImageRefs(description: string): string {
+  // Build a map from stable ID → 1-based sequential position
+  let result = description;
+  imageIds.value.forEach((stableId, index) => {
+    const regex = new RegExp(`\\[IMG-${stableId}\\]`, 'g');
+    // Use a temporary placeholder to avoid collisions
+    result = result.replace(regex, `__IMG_PLACEHOLDER_${index + 1}__`);
+  });
+  // Replace placeholders with final sequential IDs
+  imageIds.value.forEach((_stableId, index) => {
+    result = result.replaceAll(`__IMG_PLACEHOLDER_${index + 1}__`, `[IMG-${index + 1}]`);
+  });
+  return result;
+}
 
 async function submit() {
-  submitting.value = true;
+  let imageUrls: string[] = [];
+
+  // Upload images first if any
+  if (selectedFiles.value.length > 0) {
+    try {
+      imageUrls = await uploadMutation.mutateAsync(selectedFiles.value);
+    } catch (err: any) {
+      toast.show(err.message || 'Image upload failed', 'error');
+      return;
+    }
+  }
+
   const data = {
     ...form,
+    description: remapImageRefs(form.description),
+    images: imageUrls,
     pantoneColors: pantoneInput.value
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),
   };
-  const res = await store.createTicket(data);
-  toast.show(`Ticket ${res.id} created successfully!`);
-  router.push(`/tickets/${res.id}`);
-  submitting.value = false;
+
+  try {
+    const res = await createMutation.mutateAsync(data);
+    toast.show(`Ticket ${res.id} created successfully!`);
+    router.push(`/tickets/${res.id}`);
+  } catch (err: any) {
+    toast.show(err.message || 'Failed to create ticket', 'error');
+  }
 }
+
 </script>
 
 <template>
@@ -79,7 +171,48 @@ async function submit() {
 
           <div class="form-group">
             <label>Description</label>
-            <textarea class="form-control" v-model="form.description" placeholder="Describe the recolour instructions in detail..." required></textarea>
+            <textarea
+              ref="descriptionRef"
+              class="form-control"
+              v-model="form.description"
+              placeholder="Describe the recolour instructions in detail..."
+              required
+            ></textarea>
+            <div v-if="selectedFiles.length" class="form-hint">
+              <strong>Tip:</strong> Reference images by typing
+              <code class="image-ref-code">[IMG-1]</code>
+              <code v-if="selectedFiles.length > 1" class="image-ref-code">[IMG-2]</code>
+              in your description, or click the badge on a thumbnail to insert it.
+            </div>
+          </div>
+
+          <!-- Image Upload -->
+          <div class="form-group">
+            <label>Reference Images (max 4)</label>
+            <input
+              ref="fileInput"
+              type="file"
+              accept="image/*"
+              multiple
+              style="display: none"
+              @change="handleFileSelect"
+            />
+            <div
+              v-if="selectedFiles.length < 4"
+              class="file-upload-area"
+              @click="triggerFileInput"
+            >
+              <div class="file-upload-icon">&#128247;</div>
+              <div class="file-upload-text">Click to browse images</div>
+              <div class="file-upload-hint">PNG, JPG up to 10MB each &middot; {{ 4 - selectedFiles.length }} remaining</div>
+            </div>
+            <div v-if="previewUrls.length" class="image-preview-grid">
+              <div v-for="(url, i) in previewUrls" :key="imageIds[i]" class="image-preview-item">
+                <img :src="url" :alt="selectedFiles[i]?.name" />
+                <span class="image-id-badge" @click.stop="insertImageRef(i)">[IMG-{{ imageIds[i] }}]</span>
+                <button type="button" class="image-preview-remove" @click="removeImage(i)">&#10005;</button>
+              </div>
+            </div>
           </div>
 
           <div class="form-row">
@@ -104,7 +237,7 @@ async function submit() {
             <div class="form-group">
               <label>Assign to Partner</label>
               <select class="form-control" v-model="form.partnerId">
-                <option v-for="p in store.partners" :key="p.id" :value="p.id">
+                <option v-for="p in partners" :key="p.id" :value="p.id">
                   {{ p.name }} — {{ p.specialty }}
                 </option>
               </select>
@@ -132,8 +265,12 @@ async function submit() {
 
           <div class="form-actions">
             <router-link to="/tickets" class="btn">Cancel</router-link>
-            <button type="submit" class="btn btn-primary" :disabled="submitting">
-              {{ submitting ? 'Creating...' : 'Create Ticket' }}
+            <button
+              type="submit"
+              class="btn btn-primary"
+              :disabled="uploadMutation.isPending.value || createMutation.isPending.value"
+            >
+              {{ uploadMutation.isPending.value ? 'Uploading images...' : createMutation.isPending.value ? 'Creating...' : 'Create Ticket' }}
             </button>
           </div>
         </form>

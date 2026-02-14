@@ -1,83 +1,83 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import { useTicketStore } from '../stores/tickets';
 import { useAuthStore } from '../stores/auth';
 import { useToastStore } from '../stores/toast';
+import {
+  useTicketQuery,
+  useSendToPartnerMutation,
+  useSimulateProgressMutation,
+  useSimulateCompleteMutation,
+  useApproveTicketMutation,
+  useRejectTicketMutation,
+} from '../composables/useTicketsQuery';
 import StatusBadge from '../components/StatusBadge.vue';
 import PriorityBadge from '../components/PriorityBadge.vue';
 import ImageLightbox from '../components/ImageLightbox.vue';
 
 const route = useRoute();
-const store = useTicketStore();
 const auth = useAuthStore();
 const toast = useToastStore();
 
-const ticket = computed(() => store.currentTicket);
-const actionLoading = ref(false);
+const ticketId = computed(() => route.params.id as string);
+const { data: ticket, isLoading } = useTicketQuery(ticketId);
+
+const sendMutation = useSendToPartnerMutation();
+const progressMutation = useSimulateProgressMutation();
+const completeMutation = useSimulateCompleteMutation();
+const approveMutation = useApproveTicketMutation();
+const rejectMutation = useRejectTicketMutation();
+
 const lightboxSrc = ref<string | null>(null);
 const showRejectModal = ref(false);
 const rejectReason = ref('');
 
 const isManager = computed(() => auth.isManager);
-
-async function load() {
-  if (typeof route.params.id === 'string') {
-    await store.fetchTicket(route.params.id);
-  }
-}
-
-onMounted(load);
-watch(() => route.params.id, load);
+const actionLoading = computed(() =>
+  sendMutation.isPending.value ||
+  progressMutation.isPending.value ||
+  completeMutation.isPending.value ||
+  approveMutation.isPending.value ||
+  rejectMutation.isPending.value
+);
 
 async function sendToPartner() {
   if (!ticket.value) return;
-  actionLoading.value = true;
-  const res = await store.sendToPartner(ticket.value.id);
+  const res = await sendMutation.mutateAsync(ticket.value.id);
   toast.show(res.message);
-  await load();
-  actionLoading.value = false;
 }
 
 async function simulateProgress() {
   if (!ticket.value) return;
-  actionLoading.value = true;
-  const res = await store.simulateProgress(ticket.value.id);
+  const res = await progressMutation.mutateAsync(ticket.value.id);
   toast.show(res.message);
-  await load();
-  actionLoading.value = false;
 }
 
 async function simulateComplete() {
   if (!ticket.value) return;
-  actionLoading.value = true;
-  const res = await store.simulateComplete(ticket.value.id);
+  const res = await completeMutation.mutateAsync(ticket.value.id);
   toast.show(res.message);
-  await load();
-  actionLoading.value = false;
 }
 
 async function approve() {
   if (!ticket.value) return;
-  actionLoading.value = true;
-  const res = await store.approveTicket(ticket.value.id);
+  const res = await approveMutation.mutateAsync(ticket.value.id);
   toast.show(res.message || 'Ticket approved!');
-  await load();
-  actionLoading.value = false;
 }
 
 async function reject() {
   if (!ticket.value) return;
-  actionLoading.value = true;
-  const res = await store.rejectTicket(ticket.value.id, rejectReason.value);
+  const res = await rejectMutation.mutateAsync({ id: ticket.value.id, reason: rejectReason.value });
   showRejectModal.value = false;
   toast.show(res.message || 'Ticket rejected', 'error');
-  await load();
-  actionLoading.value = false;
+}
+
+function resolveImageUrl(img: string) {
+  return img.startsWith('http') ? img : `/api/images/${img}`;
 }
 
 function formatDate(d: string | undefined) {
-  if (!d) return '—';
+  if (!d) return '\u2014';
   return new Date(d).toLocaleDateString('en-GB', {
     day: 'numeric',
     month: 'short',
@@ -89,7 +89,12 @@ function formatDate(d: string | undefined) {
 </script>
 
 <template>
-  <div v-if="ticket">
+  <div v-if="isLoading" class="empty-state">
+    <div class="icon">&#9203;</div>
+    <h3>Loading ticket...</h3>
+  </div>
+
+  <div v-else-if="ticket">
     <!-- Back link & header -->
     <div style="margin-bottom: 20px">
       <router-link to="/tickets" class="btn btn-sm btn-ghost" style="margin-bottom: 12px; display: inline-flex">
@@ -121,14 +126,15 @@ function formatDate(d: string | undefined) {
           <div class="card-header"><h3>Images</h3></div>
           <div class="card-body">
             <div class="ticket-images">
-              <img
-                v-for="img in ticket.images"
-                :key="img"
-                :src="`/api/images/${img}`"
-                :alt="img"
-                loading="lazy"
-                @click="lightboxSrc = `/api/images/${img}`"
-              />
+              <div v-for="(img, i) in ticket.images" :key="img" class="ticket-image-wrapper">
+                <img
+                  :src="resolveImageUrl(img)"
+                  :alt="img"
+                  loading="lazy"
+                  @click="lightboxSrc = resolveImageUrl(img)"
+                />
+                <span class="image-id-badge">[IMG-{{ i + 1 }}]</span>
+              </div>
             </div>
           </div>
         </div>
@@ -161,9 +167,9 @@ function formatDate(d: string | undefined) {
               <span class="label">Priority</span>
               <span class="value"><PriorityBadge :priority="ticket.priority" /></span>
             </div>
-            <div class="info-row"><span class="label">Partner</span><span class="value">{{ ticket.partner?.name || '—' }}</span></div>
-            <div class="info-row"><span class="label">Partner Status</span><span class="value">{{ ticket.partnerStatus || '—' }}</span></div>
-            <div class="info-row"><span class="label">Created By</span><span class="value">{{ ticket.creator?.name || '—' }}</span></div>
+            <div class="info-row"><span class="label">Partner</span><span class="value">{{ ticket.partner?.name || '\u2014' }}</span></div>
+            <div class="info-row"><span class="label">Partner Status</span><span class="value">{{ ticket.partnerStatus || '\u2014' }}</span></div>
+            <div class="info-row"><span class="label">Created By</span><span class="value">{{ ticket.creator?.name || '\u2014' }}</span></div>
             <div class="info-row"><span class="label">Created</span><span class="value">{{ formatDate(ticket.createdAt) }}</span></div>
             <div class="info-row" style="border: none"><span class="label">Updated</span><span class="value">{{ formatDate(ticket.updatedAt) }}</span></div>
           </div>
@@ -234,6 +240,6 @@ function formatDate(d: string | undefined) {
 
   <div v-else class="empty-state">
     <div class="icon">&#9203;</div>
-    <h3>Loading ticket...</h3>
+    <h3>Ticket not found</h3>
   </div>
 </template>

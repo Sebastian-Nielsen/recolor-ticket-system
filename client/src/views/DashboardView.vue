@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { useTicketStore } from '../stores/tickets';
+import { useDashboardQuery } from '../composables/useDashboardQuery';
+import { useTicketsQuery } from '../composables/useTicketsQuery';
 import StatusBadge from '../components/StatusBadge.vue';
 import PriorityBadge from '../components/PriorityBadge.vue';
-import type { Ticket } from '../../../shared/types';
 
 const router = useRouter();
-const store = useTicketStore();
 
-const stats = ref<any>({
+const emptyFilters = ref({});
+const { data: dashboard } = useDashboardQuery();
+const { data: tickets } = useTicketsQuery(emptyFilters);
+
+const stats = computed(() => dashboard.value || {
   totalTickets: 0,
   pending: 0,
   sent: 0,
@@ -22,16 +25,7 @@ const stats = ref<any>({
   partnerBreakdown: [],
 });
 
-const recentTickets = ref<Ticket[]>([]);
-
-onMounted(async () => {
-  await store.fetchDashboard();
-  if (store.dashboard) {
-    stats.value = store.dashboard;
-  }
-  await store.fetchTickets();
-  recentTickets.value = store.tickets.slice(0, 5);
-});
+const recentTickets = computed(() => (tickets.value || []).slice(0, 5));
 
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString('en-GB', {

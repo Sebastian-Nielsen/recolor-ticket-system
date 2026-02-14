@@ -43,10 +43,12 @@ export interface Ticket {
 export interface DashboardStats {
   totalTickets: number;
   pending: number;
+  sent: number;
   inProgress: number;
   completed: number;
-  highPriorityOpen: number;
-  approvedCount: number;
-  partners: (Partner & { activeTickets: number })[];
-  recentTickets: Ticket[];
+  rejected: number;
+  awaitingApproval: number;
+  approvedPhotos: number;
+  highPriority: number;
+  partnerBreakdown: (Partner & { activeTickets: number; totalTickets: number })[];
 }

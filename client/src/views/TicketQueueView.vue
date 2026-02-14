@@ -1,26 +1,26 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
-import { useTicketStore } from '../stores/tickets';
+import { ref, computed } from 'vue';
+import { useTicketsQuery } from '../composables/useTicketsQuery';
+import { usePartnersQuery } from '../composables/usePartnersQuery';
 import StatusBadge from '../components/StatusBadge.vue';
 import PriorityBadge from '../components/PriorityBadge.vue';
 import type { TicketStatus } from '../../../shared/types';
 
-const store = useTicketStore();
+const emptyFilters = ref({});
+const { data: tickets, isLoading } = useTicketsQuery(emptyFilters);
+const { data: partners } = usePartnersQuery();
+
 const statusFilter = ref<TicketStatus | ''>('');
 const allStatuses: TicketStatus[] = ['Pending', 'Sent', 'In Progress', 'Completed', 'Rejected', 'Approved'];
 
 const filteredTickets = computed(() => {
-  if (!statusFilter.value) return store.tickets;
-  return store.tickets.filter((t) => t.status === statusFilter.value);
-});
-
-onMounted(async () => {
-  await store.fetchTickets();
-  await store.fetchPartners();
+  const list = tickets.value || [];
+  if (!statusFilter.value) return list;
+  return list.filter((t) => t.status === statusFilter.value);
 });
 
 function partnerName(partnerId: string) {
-  const p = store.partners.find((p) => p.id === partnerId);
+  const p = partners.value?.find((p) => p.id === partnerId);
   return p ? p.name : partnerId;
 }
 
@@ -60,7 +60,12 @@ function formatDate(d: string) {
     <!-- Ticket Table -->
     <div class="card">
       <div class="card-body" style="padding: 0">
-        <table v-if="filteredTickets.length" class="data-table">
+        <div v-if="isLoading" class="empty-state">
+          <div class="icon">&#9203;</div>
+          <h3>Loading tickets...</h3>
+        </div>
+
+        <table v-else-if="filteredTickets.length" class="data-table">
           <thead>
             <tr>
               <th>ID</th>

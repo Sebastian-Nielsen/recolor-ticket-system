@@ -1,16 +1,26 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { computed, watch } from 'vue';
+import { useQueryClient } from '@tanstack/vue-query';
 import { useAuthStore } from '../stores/auth';
-import { useTicketStore } from '../stores/tickets';
+import { useUsersQuery } from '../composables/useUsersQuery';
+import { useDashboardQuery } from '../composables/useDashboardQuery';
 
 const auth = useAuthStore();
-const ticketStore = useTicketStore();
-const pendingCount = ref(0);
+const queryClient = useQueryClient();
 
-onMounted(async () => {
-  await auth.fetchUsers();
-  await ticketStore.fetchDashboard();
-  pendingCount.value = ticketStore.dashboard?.pending || 0;
+const { data: usersData } = useUsersQuery();
+const { data: dashboard } = useDashboardQuery();
+
+// Sync fetched users into auth store so the switcher dropdown works
+watch(usersData, (val) => {
+  if (val) auth.users = val;
+}, { immediate: true });
+
+const pendingCount = computed(() => dashboard.value?.pending || 0);
+
+// Clear all cached data when user switches
+watch(() => auth.currentUser.id, () => {
+  queryClient.clear();
 });
 
 function onSwitchUser(e: Event) {

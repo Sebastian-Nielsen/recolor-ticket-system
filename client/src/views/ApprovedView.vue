@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
-import { useTicketStore } from '../stores/tickets';
+import { useApprovedQuery } from '../composables/useApprovedQuery';
 
-const store = useTicketStore();
+const { data: approvedPhotos, isLoading } = useApprovedQuery();
 
-onMounted(async () => {
-  await store.fetchApproved();
-});
+function resolveImageUrl(img: string) {
+  return img.startsWith('http') ? img : `/api/images/${img}`;
+}
 
 function formatDate(d: string) {
   return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -20,13 +19,18 @@ function formatDate(d: string) {
       <p>All approved recoloured photos ready for production</p>
     </div>
 
-    <div v-if="store.approvedPhotos.length" class="approved-grid">
-      <div v-for="p in store.approvedPhotos" :key="p.id" class="card approved-card">
+    <div v-if="isLoading" class="empty-state">
+      <div class="icon">&#9203;</div>
+      <h3>Loading...</h3>
+    </div>
+
+    <div v-else-if="approvedPhotos?.length" class="approved-grid">
+      <div v-for="p in approvedPhotos" :key="p.id" class="card approved-card">
         <div class="thumb-strip">
           <img
             v-for="img in p.images.slice(0, 4)"
             :key="img"
-            :src="`/api/images/${img}`"
+            :src="resolveImageUrl(img)"
             loading="lazy"
           />
         </div>

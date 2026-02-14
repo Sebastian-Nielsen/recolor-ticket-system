@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import type {User} from "../../../shared/types.ts";
+import type { User } from '../../../shared/types';
 
 export const useAuthStore = defineStore('auth', () => {
   const users = ref<User[]>([]);
@@ -9,11 +9,6 @@ export const useAuthStore = defineStore('auth', () => {
   const isManager = computed(() => currentUser.value.role === 'manager');
   const isOperator = computed(() => currentUser.value.role === 'operator');
   const avatarColor = computed(() => (isManager.value ? '#a855f7' : '#6366f1'));
-
-  async function fetchUsers() {
-    const res = await fetch('/api/users');
-    users.value = await res.json();
-  }
 
   function switchUser(userId: string) {
     const user = users.value.find((u) => u.id === userId);
@@ -29,5 +24,5 @@ export const useAuthStore = defineStore('auth', () => {
     };
   }
 
-  return { users, currentUser, isManager, isOperator, avatarColor, fetchUsers, switchUser, authHeaders };
+  return { users, currentUser, isManager, isOperator, avatarColor, switchUser, authHeaders };
 });

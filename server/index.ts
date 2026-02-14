@@ -9,6 +9,7 @@ import dashboardRoutes from './routes/dashboard';
 import approvedRoutes from './routes/approved';
 import userRoutes from './routes/users';
 import imageRoutes from './routes/images';
+import uploadRoutes from './routes/upload';
 import { UserRole } from '../shared/types';
 import './types'; // To load global Express namespace extension
 
@@ -33,6 +34,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/approved', approvedRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/images', imageRoutes);
+app.use('/api/upload', uploadRoutes);
 
 // ─── Serve Vue frontend (production build) ───────────────────────────────────
 const clientDist = path.join(__dirname, '..', 'client', 'dist');
